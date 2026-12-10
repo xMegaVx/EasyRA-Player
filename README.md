@@ -16,6 +16,10 @@ The EVMM gives each supported game value a fixed address. For example, when a to
 
 The RAIntegration Memory Inspector can also read EVMM addresses through a memory bank registered by EasyRA. This lets you inspect the values that a rule will use while the game is running. Official EasyRPG game identification and achievement sets on RetroAchievements are still pending.
 
+The EVMM spans 0x00000000 through 0x807F7FFF, with gaps between mapped fields. RAIntegration Memory Inspector covers 0x00000000 through 0x007FFFFF
+
+[The entire Memory Map is here](https://docs.google.com/spreadsheets/d/1wkRTkolI_NCc3PfPm31kO9hSy6Gg7lmKnq1dL9Ia9Q4/edit?usp=sharing)
+
 ## EVMM Debug Viewer
 
 `EVMM_Debug_Viewer.exe` is an extra and optional standalone Windows tool for developers, you can run it alongside a Debug build of EasyRA to monitor game state changes in real time. The category filter lets you narrow down the feed to switches, variables, map transitions, battle events, or whatever part of the game you're currently testing.
