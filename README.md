@@ -130,7 +130,7 @@ cmake --build --preset windows-x64-vs2022-debug --config Debug --target EasyRPG_
 ```
 
 Both `Player.exe` and `EVMM_Debug_Viewer.exe` are in
-`build/windows-x64-vs2022-debug/Debug/`. To use the optional RAIntegration
+`build/windows-x64-vs2022-debug/Debug/`. To use the RAIntegration
 Memory Inspector, place `RA_Integration-x64.dll` next to the Debug `Player.exe`.
 
 See the [BUILDING document] for other platforms.
