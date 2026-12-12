@@ -69,6 +69,10 @@ EasyRPG Player is a game interpreter to play RPG Maker 2000, 2003 and EasyRPG ga
 
 EasyRPG Player is part of the EasyRPG Project. More information is available at the project website: https://easyrpg.org/
 
+## Reporting bugs or sugesting feedback
+
+Contact me on Discord: @megav4822
+Or on RetroAchievements direct messages: https://retroachievements.org/user/xMegaVx
 
 ## Documentation
 
