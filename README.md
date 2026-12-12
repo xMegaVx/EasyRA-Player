@@ -72,7 +72,7 @@ EasyRPG Player is part of the EasyRPG Project. More information is available at 
 ## Reporting bugs or sugesting feedback
 
 Contact me on Discord: @megav4822
-Or on RetroAchievements direct messages: https://retroachievements.org/user/xMegaVx
+or on RetroAchievements direct messages: https://retroachievements.org/user/xMegaVx
 
 ## Documentation
 
