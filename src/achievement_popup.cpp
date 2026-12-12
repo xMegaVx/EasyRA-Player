@@ -1,5 +1,6 @@
 #include "achievement_popup.h"
 #include <memory>
+#include <string_view>
 #include "bitmap.h"
 #include "font.h"
 #include "output.h"
@@ -17,8 +18,8 @@ namespace AchievementPopup {
 		// ≪ Popup State ≫
 
 		constexpr int POPUP_WIDTH = 304;
-		constexpr int POPUP_HEIGHT = 64;
-		constexpr int BADGE_SIZE = 40;
+		constexpr int BADGE_SIZE = 48;
+		constexpr int POPUP_HEIGHT = BADGE_SIZE + 24;
 		constexpr int POPUP_VISIBLE_X = 8;
 		constexpr int POPUP_Y = 8;
 		constexpr int POPUP_HIDDEN_X = -POPUP_WIDTH;
@@ -45,7 +46,11 @@ namespace AchievementPopup {
 
 		void CreatePopupWindow() {
 			const auto& badge = current_popup.badge;
-			popup_window = std::make_unique<Window_Base>(POPUP_HIDDEN_X, POPUP_Y, POPUP_WIDTH, POPUP_HEIGHT);
+
+			// The popup can outlive its scene | transfer it with the global drawables
+
+			popup_window = std::make_unique<Window_Base>(
+				POPUP_HIDDEN_X, POPUP_Y, POPUP_WIDTH, POPUP_HEIGHT, Drawable::Flags::Global);
 			popup_window->SetContents(Bitmap::Create(POPUP_WIDTH - 16, POPUP_HEIGHT - 16));
 			popup_window->SetActive(false);
 
@@ -60,8 +65,12 @@ namespace AchievementPopup {
 				text_x += BADGE_SIZE + 8;
 			}
 
-			contents->TextDraw(text_x, 2, Font::ColorDefault, "Achievement Unlocked:");
-			contents->TextDraw(text_x, 22, 1, current_popup.title);
+			constexpr std::string_view heading = "Achievement Unlocked:";
+			constexpr int line_spacing = 20;
+			const int line_height = Text::GetSize(*Font::Default(), heading).height;
+			const int text_y = (contents->GetHeight() - line_spacing - line_height) / 2;
+			contents->TextDraw(text_x, text_y, Font::ColorDefault, heading);
+			contents->TextDraw(text_x, text_y + line_spacing, 1, current_popup.title);
 		}
 
 		void DestroyPopup() {

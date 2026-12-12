@@ -6,6 +6,9 @@
 #include "achievement.h"
 
 namespace AchievementDevSet {
+	inline constexpr char Directory[] = "RetroAchievements";
+	inline constexpr char Filename[] = "achievements-dev.tsv";
+
 	// Missing TSV or no valid rows = empty set
 
 	std::vector<AchievementDefinition> Load(rc_runtime_t& runtime);

@@ -1,0 +1,4 @@
+ID	Title	Description	Points	Flag	Type	Size	Memory	Cmp	Type	Size	Mem/Value	Hits
+1	Two ways in	Turn on switch 43 or 44 on map 12	5		Mem	32-bit	0x00300000	=	Value		12	0
+1.1					Mem	8-bit	0x0051002B	=	Value		1	0
+1.2					Mem	8-bit	0x0051002C	=	Value		1	0

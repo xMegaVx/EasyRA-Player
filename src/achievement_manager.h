@@ -48,7 +48,7 @@ namespace AchievementManager {
 
 	// ≪ Debug Reset ≫
 
-	// Clear session unlocks and indicators | reset rcheevos
+	// Clear local unlocks and indicators | reset rcheevos
 
 	void ResetForTesting();
 

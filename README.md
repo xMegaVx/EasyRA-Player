@@ -6,9 +6,38 @@ EasyRA Player is an unofficial fork of EasyRPG Player built for experimental Ret
 
 During gameplay, EasyRA exposes game values such as switches, variables, and the current map ID as memory addresses through the EasyRPG Virtual Memory Map (EVMM). RetroAchievements' rule engine, `rcheevos`, reads these values to evaluate when an achievement should unlock.
 
-For testing purposes at the moment, each game can define its own `achievements-dev.tsv`. Place this file in the game folder and give each achievement an ID, title, description, and conditions. Points are optional and default to zero. To add a badge icon, drop a 64×64 PNG next to the TSV named after the achievement ID (for example, 4.png).
+When a condition is met, EasyRA displays an unlock pop-up. Rules using `Measured` can show progress in the lower-left corner, while `Trigger` rules can display a challenge icon in the lower-right corner.
 
-When a condition is met, EasyRA displays an unlock pop-up. Rules using `Measured` can show progress in the lower-left corner, while `Trigger` rules can display a challenge icon in the lower-right corner. These test unlocks remain completely local to your current Player session.
+## Writing local achievements
+
+For local testing, put the `RetroAchievements` folder inside the game folder where `Player.exe` is located and open the `achievements-dev.tsv` base file. Give each achievement an ID, title, description, and conditions, points are optional and default to zero. To add a badge, place a 64×64 PNG in the same folder and name it after the achievement ID, such as `4.png`.
+
+In `achievements-dev.tsv`, put one condition on each row and separate the columns with tabs.
+
+| Field | What it represents |
+| --- | --- |
+| `ID` | Achievement ID and condition group. `1` is Core, `1.1` is Alt 1. |
+| `Title` | Achievement name displayed in the Player. |
+| `Description` | Text explaining how to earn the achievement. |
+| `Points` | Points awarded for unlocking the achievement. Blank defaults to `0`. |
+| `Flag` | Optional rule modifier, such as `AndNext` or `Trigger`. |
+| `Type` (left) | How to read the left operand, such as `Mem`, `Delta`, or `Value`. |
+| `Size` (left) | Memory read size for the left operand, such as `8-bit` or `32-bit`, leave blank for `Value`. |
+| `Memory` | Left operand's hexadecimal memory address or constant value. |
+| `Cmp` | Operator between the operands, such as `=`, `!=`, or `>=`. |
+| `Type` (right) | How to read the right operand, use `Value` for a constant. |
+| `Size` (right) | Memory read size for the right operand, leave blank for `Value`. |
+| `Mem/Value` | Right operand's hexadecimal memory address or constant value. |
+| `Hits` | Required hit count, blank or `0` means no hit target. |
+
+- Repeat `1` for more Core conditions. Repeat `1.1` for more conditions in Alt 1, and use `1.2` for Alt 2 and more. All Core conditions and at least one Alt group must pass when Alts are present;
+- Format the `ID` column as text in your spreadsheet so `1.10` stays distinct from `1.1`. A row containing only `Close` is an optional separator;
+- Fill in `Title`, `Description`, and `Points` once per achievement, those columns are optional and without a title, the Player uses `Achievement <ID>`;
+- Use types such as `Mem`, `Delta`, or `Value`. Memory addresses are hexadecimal. For `Value`, leave `Size` blank and enter a decimal number or a hexadecimal number with a `0x` prefix;
+- Leave `Flag` blank for a standard condition or enter a name such as `AndNext`, `PauseIf`, `Measured`, or `Trigger`. In `Hits`, enter the required hit count or leave it blank;
+- You can leave blank rows between achievements to make them easier to read/create.
+
+The normal and Debug players save local unlocks in `RetroAchievements/unlocked-achievements.txt`, one achievement ID per line. Close the Player and remove an ID from the file to reset that achievement, or delete the file to reset all local unlocks. Alts use the base ID, so unlocking through `1.2` saves `1`.
 
 ## EasyRPG Virtual Memory Map (EVMM)
 

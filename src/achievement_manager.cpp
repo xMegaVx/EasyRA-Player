@@ -1,8 +1,13 @@
 #include "achievement_manager.h"
 #include "main_data.h"
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string_view>
 #include <vector>
 #include "output.h"
 #include "retroachievements_memory.h"
@@ -10,20 +15,182 @@
 
 #include "achievement_dev_set.h"
 #include "bitmap.h"
+#include "filefinder.h"
 #include "font.h"
 #include "game_clock.h"
 
 extern "C" {
 #include <rc_runtime.h>
+#include <rc_runtime_types.h>
 }
 
+#ifdef _WIN32
+#include <thread>
+#include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 // ≪ Section Index ≫
+// Local Unlock Storage
 // Runtime Events
 // Runtime & Catalog
 // Challenge Indicators
 // Measured Indicators
 
 namespace AchievementManager {
+
+	// ≪ Local Unlock Storage ≫
+
+	namespace {
+		namespace fs = std::filesystem;
+
+		constexpr char unlock_filename[] = "unlocked-achievements.txt";
+		fs::path unlock_path;
+		std::set<int> unlocked_ids;
+		std::set<int> pending_unlocks;
+
+		class UnlockWriteLock {
+		public:
+			explicit UnlockWriteLock(const fs::path& path) {
+#ifdef _WIN32
+				auto lock_path = path;
+				lock_path += ".lock";
+				const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+				do {
+					handle = CreateFileW(lock_path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr,
+						OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+					if (handle != INVALID_HANDLE_VALUE) {
+						locked = true;
+						break;
+					}
+					const auto error = GetLastError();
+					if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED) {
+						break;
+					}
+					std::this_thread::sleep_for(std::chrono::milliseconds(10));
+				} while (std::chrono::steady_clock::now() < deadline);
+#elif defined(__unix__) || defined(__APPLE__)
+				fd = open(path.parent_path().c_str(), O_RDONLY | O_CLOEXEC);
+				locked = fd >= 0 && flock(fd, LOCK_EX) == 0;
+#else
+				(void)path;
+				locked = true;
+#endif
+			}
+
+			~UnlockWriteLock() {
+#ifdef _WIN32
+				if (handle != INVALID_HANDLE_VALUE) {
+					CloseHandle(handle);
+				}
+#elif defined(__unix__) || defined(__APPLE__)
+				if (fd >= 0) {
+					close(fd);
+				}
+#endif
+			}
+
+			UnlockWriteLock(const UnlockWriteLock&) = delete;
+			UnlockWriteLock& operator=(const UnlockWriteLock&) = delete;
+			explicit operator bool() const { return locked; }
+
+		private:
+			bool locked = false;
+#ifdef _WIN32
+			HANDLE handle = INVALID_HANDLE_VALUE;
+#elif defined(__unix__) || defined(__APPLE__)
+			int fd = -1;
+#endif
+		};
+
+		fs::path FindUnlockPath() {
+			const auto game = FileFinder::Game();
+			if (!game.IsFeatureSupported(Filesystem::Feature::Write)) {
+				return {};
+			}
+			const auto tsv = game.FindFile(AchievementDevSet::Directory, AchievementDevSet::Filename);
+			if (tsv.empty()) {
+				return {};
+			}
+			const auto game_path = FileFinder::GetFullFilesystemPath(game);
+			if (game_path.find("://") != std::string::npos) {
+				return {};
+			}
+			return fs::u8path(game_path) / fs::u8path(tsv).parent_path() / unlock_filename;
+		}
+
+		bool ReadUnlocks(const fs::path& path, std::set<int>& ids) {
+			std::ifstream input(path, std::ios::binary);
+			if (!input) {
+				std::error_code error;
+				return !fs::exists(path, error) && !error;
+			}
+
+			std::string line;
+			bool first_line = true;
+			while (std::getline(input, line)) {
+				std::string_view text(line);
+				if (first_line && text.substr(0, 3) == "\xEF\xBB\xBF") {
+					text.remove_prefix(3);
+				}
+				first_line = false;
+				const auto start = text.find_first_not_of(" \t\r");
+				if (start == std::string_view::npos) {
+					continue;
+				}
+				text = text.substr(start, text.find_last_not_of(" \t\r") - start + 1);
+				int id = 0;
+				const auto end = text.data() + text.size();
+				const auto parsed = std::from_chars(text.data(), end, id);
+				if (parsed.ec == std::errc{} && parsed.ptr == end && id > 0) {
+					ids.insert(id);
+				}
+			}
+			return input.eof() && !input.bad();
+		}
+
+		bool WriteUnlocks(bool reset = false) {
+			if (unlock_path.empty()) {
+				return false;
+			}
+			const UnlockWriteLock lock(unlock_path);
+			if (!lock) {
+				return false;
+			}
+
+			// Merge disk IDs under the lock | preserve unlocks from another running player
+
+			std::set<int> ids = pending_unlocks;
+			if (!reset && !ReadUnlocks(unlock_path, ids)) {
+				return false;
+			}
+
+			auto temporary_path = unlock_path;
+			temporary_path += ".tmp";
+			std::ofstream output(temporary_path, std::ios::trunc);
+			if (!output) {
+				return false;
+			}
+			for (int id : ids) {
+				output << id << '\n';
+			}
+			output.close();
+
+			std::error_code error;
+			if (output) {
+				fs::rename(temporary_path, unlock_path, error);
+				if (!error) {
+					pending_unlocks.clear();
+					return true;
+				}
+			}
+			fs::remove(temporary_path, error);
+			return false;
+		}
+	}
 
 	// ≪ Runtime Events ≫
 
@@ -34,9 +201,6 @@ namespace AchievementManager {
 		rc_runtime_t test_runtime{};
 
 		std::vector<AchievementDefinition> dev_set;
-
-		// For now this is session memory only. Example: unlocked_ids = { 1, 3, 7 }
-		std::vector<int> unlocked_ids;
 
 		struct PrimedChallenge {
 			int id;
@@ -226,11 +390,7 @@ namespace AchievementManager {
 		// Returns whether ID exists in unlocked list
 
 		bool ContainsUnlockedId(int achievement_id) {
-			return std::find(
-				unlocked_ids.begin(),
-				unlocked_ids.end(),
-				achievement_id
-			) != unlocked_ids.end();
+			return unlocked_ids.find(achievement_id) != unlocked_ids.end();
 		}
 
 	}
@@ -245,7 +405,9 @@ namespace AchievementManager {
 
 		initialized = true;
 
+		unlock_path.clear();
 		unlocked_ids.clear();
+		pending_unlocks.clear();
 		primed_challenges.clear();
 		measured_indicators.clear();
 		dev_set.clear();
@@ -259,6 +421,26 @@ namespace AchievementManager {
 		}
 		Initialize();
 		dev_set = AchievementDevSet::Load(test_runtime);
+		if (dev_set.empty()) {
+			return;
+		}
+		unlock_path = FindUnlockPath();
+		if (unlock_path.empty()) {
+			Output::Warning("Could not locate a writable game folder for {}", unlock_filename);
+			return;
+		}
+		if (!ReadUnlocks(unlock_path, unlocked_ids)) {
+			unlocked_ids.clear();
+			Output::Warning("Could not read {}", unlock_path.u8string());
+			return;
+		}
+		for (const auto& achievement : dev_set) {
+			if (ContainsUnlockedId(achievement.id)) {
+				if (auto* trigger = rc_runtime_get_achievement(&test_runtime, achievement.id)) {
+					trigger->state = RC_TRIGGER_STATE_TRIGGERED;
+				}
+			}
+		}
 	}
 
 	void DoFrame() {
@@ -407,9 +589,13 @@ namespace AchievementManager {
 		// Unlock
 
 
-		unlocked_ids.push_back(
-			achievement_id
-		);
+		unlocked_ids.insert(achievement_id);
+		if (!unlock_path.empty()) {
+			pending_unlocks.insert(achievement_id);
+			if (!WriteUnlocks()) {
+				Output::Warning("Could not save local achievement unlock {} to {}", achievement_id, unlock_path.u8string());
+			}
+		}
 		HideChallenge(achievement_id);
 		HideMeasured(achievement_id);
 
@@ -538,12 +724,16 @@ namespace AchievementManager {
 		Initialize();
 
 		unlocked_ids.clear();
+		pending_unlocks.clear();
 		primed_challenges.clear();
 		measured_indicators.clear();
 
 		rc_runtime_reset(
 			&test_runtime
 		);
+		if (!unlock_path.empty() && !WriteUnlocks(true)) {
+			Output::Warning("Could not clear local achievement unlocks from {}", unlock_path.u8string());
+		}
 
 		Output::Debug(
 			"Achievement state and local rcheevos runtime reset."
